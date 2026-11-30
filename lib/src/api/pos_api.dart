@@ -34,11 +34,21 @@ class PosSessionGrant {
     required this.accessToken,
     required this.expiresIn,
     this.refreshToken,
+    this.sessionUuid,
+    this.pinMustChange = false,
+    this.profile = 'seller',
+    this.maxDiscountPercent = '0',
+    this.sellers = const [],
     this.environmentUuid,
     this.terminalUuid,
     this.commerceAccountUuid,
   });
+  final String? sessionUuid;
   final SignedInUser user;
+  final bool pinMustChange;
+  final String profile;
+  final String maxDiscountPercent;
+  final List<Map<String, dynamic>> sellers;
   final String accessToken;
 
   /// Seconds the access token stays valid.
@@ -47,11 +57,11 @@ class PosSessionGrant {
   /// Installed apps only; the web receives it as an HttpOnly cookie.
   final String? refreshToken;
 
-  /// Tenant and register chosen in the App (handoff only).
+  /// Tenant and terminal bound to the activated device.
   final String? environmentUuid;
   final String? terminalUuid;
 
-  /// Customer shop of that register (handoff only); null for the internal operation.
+  /// Commerce account bound to the seller session.
   final String? commerceAccountUuid;
 
   static PosSessionGrant fromData(dynamic data) {
@@ -65,16 +75,21 @@ class PosSessionGrant {
     final email = text(session['email']) ?? '';
     return PosSessionGrant(
       user: SignedInUser(
-        uuid: text(session['userUUID']) ?? '',
-        name: text(session['name']) ?? email,
+        uuid: text(session['SaleSellerUUID']) ?? '',
+        name: text(session['Name']) ?? email,
         email: email,
       ),
       accessToken: text(map['accessToken']) ?? '',
       expiresIn: int.tryParse(map['expiresIn']?.toString() ?? '') ?? 600,
       refreshToken: text(map['refreshToken']),
-      environmentUuid: text(map['environmentUUID']),
-      terminalUuid: text(map['terminalUUID']),
-      commerceAccountUuid: text(map['commerceAccountUUID']),
+      sessionUuid: text(session['SessionUUID']),
+      profile: text(session['Profile']) ?? 'seller',
+      maxDiscountPercent: text(session['MaxDiscountPercent']) ?? '0',
+      pinMustChange: session['PinMustChange'] == true || session['PinMustChange']?.toString() == '1',
+      sellers: _items(map['sellers']),
+      environmentUuid: text(session['TenantUUID']),
+      terminalUuid: text(session['TerminalUUID']),
+      commerceAccountUuid: text(session['CommerceAccountUUID']),
     );
   }
 }
@@ -106,22 +121,34 @@ class PosApi {
     return ClientVersionPolicy.fromJson(await client.get('public/clients/pos/policy'));
   }
 
-  Future<PosSessionGrant> signIn(String email, String password) async =>
-      _apply(await client.post('pos/auth/signin', {'email': email, 'password': password, 'clientKind': _clientKind}));
-
-  /// Single-use code from the App (`/pos/#handoff=<code>`).
-  Future<PosSessionGrant> exchange(String code) async =>
-      _apply(await client.post('pos/auth/exchange', {'code': code, 'clientKind': _clientKind}));
+  Future<PosSessionGrant> signIn(String email, String password) async => _apply(
+    await client.post('pos/auth/seller/signin', {'sellerCode': email, 'pin': password, 'clientKind': _clientKind}),
+  );
 
   /// Rotates the refresh token: the web sends the HttpOnly cookie, installed apps the token.
-  Future<PosSessionGrant> refresh() async {
+  Future<PosSessionGrant> refresh({bool apply = true}) async {
     final token = client.refreshToken;
-    return _apply(await client.post('pos/auth/refresh', token == null ? const {} : {'refreshToken': token}));
+    final data = await client.post('pos/auth/seller/refresh', token == null ? const {} : {'refreshToken': token});
+    return apply ? _apply(data) : PosSessionGrant.fromData(data);
   }
 
   /// Ends only this POS session (and its refresh cookie); the App session stays signed in.
   Future<void> signOut() async {
-    await client.post('pos/auth/signout', const {});
+    await client.post('pos/auth/seller/signout', const {});
+  }
+
+  Future<void> changePin(String currentPin, String newPin) async {
+    await client.post('pos/auth/seller/pin', {'currentPin': currentPin, 'newPin': newPin});
+  }
+
+  Future<String> supervisor(String code, String pin, String action, {String? reference}) async {
+    final data = await client.post('pos/auth/seller/supervisor', {
+      'sellerCode': code,
+      'pin': pin,
+      'action': action,
+      'reference': ?reference,
+    });
+    return (data as Map)['overrideToken'] as String;
   }
 
   PosSessionGrant _apply(dynamic data) {
@@ -131,45 +158,6 @@ class PosApi {
     return grant;
   }
 
-  Future<List<TenantOption>> tenants() async {
-    final data = await client.get('user/access');
-    final rows = data is Map ? (data['access'] ?? const []) : const [];
-    return (rows as List)
-        .whereType<Map>()
-        .map((r) => TenantOption(
-              (r['EnvironmentUUID'] ?? '').toString(),
-              (r['EnvironmentName'] ?? '').toString(),
-              r['TenantCode']?.toString(),
-            ))
-        .where((t) => t.uuid.isNotEmpty)
-        .toList();
-  }
-
-  /// Accounts the operator may open in the POS (server decides assignment and service state).
-  Future<List<CommerceAccountOption>> accounts() async {
-    dynamic data;
-    try {
-      data = await client.get('pos/accounts', {'limit': '200'});
-    } on ApiException catch (e) {
-      // A server without commerce accounts in the POS: the internal operation only.
-      if (e.status == 404) return const [];
-      rethrow;
-    }
-    final rows = data is Map ? (data['items'] ?? const []) : const [];
-    return (rows as List)
-        .whereType<Map>()
-        .map((r) => CommerceAccountOption(
-              (r['CmaUUID'] ?? '').toString(),
-              (r['CmaName'] ?? '').toString(),
-              (r['CmaKind'] ?? '').toString(),
-            ))
-        .where((a) => a.uuid.isNotEmpty)
-        .toList();
-  }
-
-  Future<List<PosTerminal>> terminals() async =>
-      _items(await client.get('pos/terminals', {'status': '1', 'limit': '200'})).map(PosTerminal.fromJson).toList();
-
   Future<PosTerminal> terminal(String uuid) async =>
       PosTerminal.fromJson((await client.get('pos/terminals/$uuid') as Map).cast<String, dynamic>());
 
@@ -177,34 +165,50 @@ class PosApi {
       CashSession.fromJson((await client.get('pos/sessions/$uuid') as Map).cast<String, dynamic>());
 
   Future<CashSession> openSession(String terminalUuid, String openingAmount, String idempotencyKey) async =>
-      CashSession.fromJson((await client.post(
-        'pos/sessions',
-        {'terminalUUID': terminalUuid, 'openingAmount': openingAmount, 'idempotencyKey': idempotencyKey},
-      ) as Map)
-          .cast<String, dynamic>());
+      CashSession.fromJson(
+        (await client.post('pos/sessions', {
+          'terminalUUID': terminalUuid,
+          'openingAmount': openingAmount,
+          'idempotencyKey': idempotencyKey,
+        }) as Map).cast<String, dynamic>(),
+      );
 
-  Future<CashSession> cashMovement(String sessionUuid, String kind, String amount, String? notes, String key) async =>
-      CashSession.fromJson((await client.post(
-        'pos/sessions/$sessionUuid/movements',
-        {'kind': kind, 'amount': amount, 'notes': notes, 'idempotencyKey': key},
-      ) as Map)
-          .cast<String, dynamic>());
+  Future<CashSession> cashMovement(
+    String sessionUuid,
+    String kind,
+    String amount,
+    String? notes,
+    String key, {
+    String? overrideToken,
+  }) async => CashSession.fromJson(
+    (await client.post('pos/sessions/$sessionUuid/movements', {
+      'kind': kind,
+      'amount': amount,
+      'notes': notes,
+      'idempotencyKey': key,
+    }, overrideToken: overrideToken) as Map).cast<String, dynamic>(),
+  );
 
-  Future<CashSession> closeSession(String sessionUuid, String countedCash, String? notes) async =>
-      CashSession.fromJson((await client.post(
-        'pos/sessions/$sessionUuid/close',
-        {'countedCash': countedCash, 'notes': notes},
-      ) as Map)
-          .cast<String, dynamic>());
+  Future<CashSession> closeSession(
+    String sessionUuid,
+    String countedCash,
+    String? notes, {
+    String? overrideToken,
+  }) async => CashSession.fromJson(
+    (await client.post('pos/sessions/$sessionUuid/close', {
+      'countedCash': countedCash,
+      'notes': notes,
+    }, overrideToken: overrideToken) as Map).cast<String, dynamic>(),
+  );
 
   Future<List<CatalogItem>> catalog(String terminalUuid, {String? search, String? barcode, int limit = 50}) async =>
-      _items(await client.get('pos/terminals/$terminalUuid/catalog', {
-        if (search != null && search.isNotEmpty) 'search': search,
-        if (barcode != null && barcode.isNotEmpty) 'barcode': barcode,
-        'limit': '$limit',
-      }))
-          .map(CatalogItem.fromJson)
-          .toList();
+      _items(
+        await client.get('pos/terminals/$terminalUuid/catalog', {
+          if (search != null && search.isNotEmpty) 'search': search,
+          if (barcode != null && barcode.isNotEmpty) 'barcode': barcode,
+          'limit': '$limit',
+        }),
+      ).map(CatalogItem.fromJson).toList();
 
   /// Sales of one cash session, newest first.
   Future<List<PosSaleResult>> sessionSales(String sessionUuid) async =>
@@ -223,17 +227,18 @@ class PosApi {
 
   /// Submits a sale and resolves lost answers: on an unknown outcome it reads the sale back by its
   /// UUID; if the server never saw it, it resends the identical payload once (idempotent).
-  Future<SubmitOutcome> submitSale(Map<String, dynamic> payload) async {
+  Future<SubmitOutcome> submitSale(Map<String, dynamic> payload, {String? overrideToken}) async {
     final body = {'sale': payload, 'payloadHash': payloadHash(payload)};
     final uuid = payload['saleUUID'] as String;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final data = await client.post('pos/sales', body, idempotencyKey: uuid);
+        final data = await client.post('pos/sales', body, idempotencyKey: uuid, overrideToken: overrideToken);
         return SubmitOutcome.saved(PosSaleResult.fromJson((data as Map).cast<String, dynamic>()));
       } on ApiException catch (e) {
         if (!e.outcomeUnknown) rethrow;
         final known = await _readBack(uuid);
         if (known != null) return known;
+        if (overrideToken != null) return SubmitOutcome.unknown();
       }
     }
     return SubmitOutcome.unknown();
@@ -251,8 +256,10 @@ class PosApi {
     }
   }
 
-  Future<PosSaleResult> cancelSale(String uuid, String reason) async =>
-      PosSaleResult.fromJson((await client.post('pos/sales/$uuid/cancel', {'reason': reason}) as Map).cast<String, dynamic>());
+  Future<PosSaleResult> cancelSale(String uuid, String reason, {String? overrideToken}) async => PosSaleResult.fromJson(
+    (await client.post('pos/sales/$uuid/cancel', {'reason': reason}, overrideToken: overrideToken) as Map)
+        .cast<String, dynamic>(),
+  );
 
   /// Creates (or returns) the Pix charge of a pending payment; `pixCopyPaste` feeds the QR code.
   Future<Map<String, dynamic>> pixCharge(String paymentUuid) async =>
@@ -263,13 +270,15 @@ class PosApi {
       (await client.get('pos/payments/$paymentUuid') as Map).cast<String, dynamic>();
 
   Future<PosSaleResult> confirmCard(String paymentUuid, String nsu, String? authorizationCode) async =>
-      PosSaleResult.fromJson((await client.post('pos/payments/$paymentUuid/confirm', {
-        'source': 'terminal',
-        'providerReference': nsu,
-        'authorizationCode': authorizationCode,
-      }) as Map)
-          .cast<String, dynamic>());
+      PosSaleResult.fromJson(
+        (await client.post('pos/payments/$paymentUuid/confirm', {
+          'source': 'terminal',
+          'providerReference': nsu,
+          'authorizationCode': authorizationCode,
+        }) as Map).cast<String, dynamic>(),
+      );
 
-  Future<PosSaleResult> declinePayment(String paymentUuid) async =>
-      PosSaleResult.fromJson((await client.post('pos/payments/$paymentUuid/decline', const {}) as Map).cast<String, dynamic>());
+  Future<PosSaleResult> declinePayment(String paymentUuid) async => PosSaleResult.fromJson(
+    (await client.post('pos/payments/$paymentUuid/decline', const {}) as Map).cast<String, dynamic>(),
+  );
 }

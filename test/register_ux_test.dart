@@ -50,7 +50,7 @@ class RegisterApi extends PosApi {
   }
 
   @override
-  Future<CashSession> cashMovement(String sessionUuid, String kind, String amount, String? notes, String key) async {
+  Future<CashSession> cashMovement(String sessionUuid, String kind, String amount, String? notes, String key, {String? overrideToken}) async {
     if (kind == 'withdrawal') {
       throw ApiException(ApiFailureKind.rejected, 'Withdrawal exceeds the cash in the drawer', status: 400);
     }
@@ -64,13 +64,13 @@ class RegisterApi extends PosApi {
   ];
 
   @override
-  Future<PosSaleResult> cancelSale(String uuid, String reason) async {
+  Future<PosSaleResult> cancelSale(String uuid, String reason, {String? overrideToken}) async {
     canceled.add(uuid);
     return PosSaleResult.fromJson(saleRow('1', 'canceled'));
   }
 
   @override
-  Future<CashSession> closeSession(String sessionUuid, String countedCash, String? notes) async =>
+  Future<CashSession> closeSession(String sessionUuid, String countedCash, String? notes, {String? overrideToken}) async =>
       CashSession.fromJson(sessionRow(expected: '107.8000', counted: countedCash));
 }
 
@@ -84,7 +84,7 @@ PosTerminal terminal({bool pix = true}) => PosTerminal.fromJson({
 });
 
 PosController selling(RegisterApi api, {PosStage stage = PosStage.selling, bool pix = true}) {
-  final c = PosController(api);
+  final c = PosController(api)..profile = 'supervisor'..sellerDiscount = money('10');
   c.user = SignedInUser(uuid: 'u', name: 'Operador', email: 'op@example.com');
   c.tenant = TenantOption('env', 'Loja', null);
   c.terminal = terminal(pix: pix);
@@ -146,6 +146,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Abrir caixa'));
     await tester.pumpAndSettle();
     expect(api.openedWith, '1234.5600');
+    c.dispose();
   });
 
   testWidgets('Pix is hidden when the company has no payment gateway', (tester) async {
@@ -202,9 +203,10 @@ void main() {
     expect(find.text('Caixa fechado'), findsOneWidget);
     expect(find.text('-7,80'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    c.dispose();
   });
 
-  testWidgets('a discount above the limit says the maximum and leaves the line unchanged', (tester) async {
+  testWidgets('a discount above the limit is retained for supervisor authorization at checkout', (tester) async {
     await phone(tester);
     final c = selling(RegisterApi());
     final item = CatalogItem(uuid: 'r', name: 'REFRI', price: money('6'), priceSource: 'product');
@@ -218,14 +220,14 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Desconto'), '2,00');
     await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
     await tester.pumpAndSettle();
-    expect(find.text('Desconto acima do limite do caixa. Desconto máximo deste item: 1,20'), findsOneWidget);
-    final error = tester.widget<TextField>(find.widgetWithText(TextField, 'Desconto')).decoration!;
-    expect(error.errorMaxLines, greaterThan(1));
-    expect(c.cart.single.discount.isZero, isTrue);
+    expect(c.cart.single.discount.toString(), '2.0000');
+    await tester.tap(find.byIcon(Icons.edit));
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Desconto'), '1,00');
     await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
     await tester.pumpAndSettle();
     expect(c.cart.single.discount.toString(), '1.0000');
+    c.dispose();
   });
 
   testWidgets('without a camera scanner (desktop test host) the search keeps the reader icon only', (tester) async {

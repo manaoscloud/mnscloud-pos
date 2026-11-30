@@ -97,12 +97,9 @@ class P256Key {
 String deviceSignatureMessage(String method, String path, String timestamp, String counter, String bodySha256) =>
     ['MNSCLOUD-DEVICE-V1', method.toUpperCase(), path, timestamp, counter, bodySha256].join('\n');
 
-String deviceProvisionMessage(String terminalUuid, String timestamp) =>
-    ['MNSCLOUD-DEVICE-PROVISION-V1', terminalUuid.replaceAll('-', '').toUpperCase(), timestamp].join('\n');
-
 /// Route path from `/pos/` with the query string (independent of the /api/v1 prefix).
 String? deviceSignedPath(Uri uri) {
-  final index = uri.path.indexOf('/pos/');
+  final index = uri.path.contains('/pos/') ? uri.path.indexOf('/pos/') : uri.path.indexOf('/fiscal/');
   if (index < 0) return null;
   return '${uri.path.substring(index)}${uri.hasQuery ? '?${uri.query}' : ''}';
 }

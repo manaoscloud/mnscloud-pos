@@ -25,7 +25,7 @@ class LostAnswerApi extends PosApi {
       };
 
   @override
-  Future<SubmitOutcome> submitSale(Map<String, dynamic> payload) async {
+  Future<SubmitOutcome> submitSale(Map<String, dynamic> payload, {String? overrideToken}) async {
     submits++;
     if (serverDown) return SubmitOutcome.unknown();
     final uuid = payload['saleUUID'] as String;
@@ -55,6 +55,7 @@ class LostAnswerApi extends PosApi {
 
 PosController _ready(LostAnswerApi api) {
   final c = PosController(api);
+  c.user = SignedInUser(uuid: 'seller', name: 'Seller', email: '');
   c.terminal = PosTerminal.fromJson({
     'PtmUUID': '11111111111141118111111111111111',
     'PtmName': 'CAIXA 1',
@@ -103,9 +104,9 @@ void main() {
     expect(api.stored, isEmpty);
   });
 
-  test('discount above the terminal limit is refused locally', () {
+  test('discount may await supervisor authorization but cannot exceed gross', () {
     final c = _ready(LostAnswerApi());
-    expect(c.setDiscount(c.cart.first, money('3')), isNotNull);
+    expect(c.setDiscount(c.cart.first, money('26')), isNotNull);
     expect(c.setDiscount(c.cart.first, money('2.50')), isNull);
   });
 }

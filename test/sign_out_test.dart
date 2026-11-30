@@ -20,10 +20,11 @@ class SignOutApi extends PosApi {
 
 PosController signedIn(SignOutApi api) {
   final c = PosController(api);
+  addTearDown(c.dispose);
   c.user = SignedInUser(uuid: 'u', name: 'Operador', email: 'op@example.com');
   c.tenant = TenantOption('env', 'Loja', null);
   c.tenants = [c.tenant!];
-  c.stage = PosStage.terminal;
+  c.stage = PosStage.openSession;
   api.client.bearerToken = 'token';
   api.client.refreshToken = 'refresh';
   api.client.environmentUuid = 'env';
@@ -95,7 +96,7 @@ void main() {
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     expect(api.signOuts, 0);
-    expect(c.stage, PosStage.terminal);
+    expect(c.stage, PosStage.openSession);
 
     await tester.tap(find.byKey(const Key('signOut')));
     await tester.pumpAndSettle();

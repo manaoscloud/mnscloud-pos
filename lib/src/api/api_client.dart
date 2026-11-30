@@ -42,8 +42,8 @@ class ApiException implements Exception {
 /// header.
 class ApiClient {
   ApiClient({String? baseUrl, http.Client? client, this.timeout = const Duration(seconds: 20)})
-      : baseUrl = (baseUrl == null || baseUrl.isEmpty) ? defaultApiBase() : baseUrl,
-        _http = client ?? createHttpClient();
+    : baseUrl = (baseUrl == null || baseUrl.isEmpty) ? defaultApiBase() : baseUrl,
+      _http = client ?? createHttpClient();
 
   final String baseUrl;
   final Duration timeout;
@@ -84,49 +84,113 @@ class ApiClient {
     final headers = <String, String>{'Accept': 'application/json'};
     if (write) headers['Content-Type'] = 'application/json';
     final token = bearerToken;
-    if (token != null && token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
     final env = environmentUuid;
     if (env != null && env.isNotEmpty) headers['X-Environment-UUID'] = env;
     final account = commerceAccountUuid;
-    if (account != null && account.isNotEmpty) headers['X-Commerce-Account-UUID'] = account;
+    if (account != null && account.isNotEmpty) {
+      headers['X-Commerce-Account-UUID'] = account;
+    }
     if (idempotencyKey != null) headers['Idempotency-Key'] = idempotencyKey;
     headers.addAll(clientIdentityHeaders());
     return headers;
   }
 
-  Future<dynamic> get(String path, [Map<String, String>? query]) =>
-      _authorized(path, () => _send(() => _http.get(_uri(path, query), headers: _headers())));
+  Future<Map<String, String>> Function(String method, Uri uri, String body)? deviceSigner;
+  Future<dynamic> Function(Future<dynamic> Function())? deviceRequestLock;
+  Future<void> _queue = Future.value();
 
-  Future<dynamic> post(String path, Object? body, {String? idempotencyKey}) => _authorized(
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+    String? idempotencyKey,
+    String? overrideToken,
+    Map<String, String> Function(Uri, String)? extra,
+  }) {
+    if (deviceRequestLock != null) {
+      return deviceRequestLock!(
+        () => _enqueue(
+          method,
+          path,
+          query: query,
+          body: body,
+          idempotencyKey: idempotencyKey,
+          overrideToken: overrideToken,
+          extra: extra,
+        ),
+      );
+    }
+    return _enqueue(
+      method,
       path,
-      () => _send(() => _http.post(
-            _uri(path),
-            headers: _headers(write: true, idempotencyKey: idempotencyKey),
-            body: jsonEncode(body ?? const {}),
-          )));
+      query: query,
+      body: body,
+      idempotencyKey: idempotencyKey,
+      overrideToken: overrideToken,
+      extra: extra,
+    );
+  }
 
-  /// Request with extra headers built from the exact URI and body text (device signatures); an
-  /// empty extra header removes that header (a device of the internal operation sends no account).
+  Future<dynamic> _enqueue(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+    String? idempotencyKey,
+    String? overrideToken,
+    Map<String, String> Function(Uri, String)? extra,
+  }) {
+    final result = Completer<dynamic>();
+    _queue = _queue.then((_) async {
+      try {
+        Future<dynamic> send() async {
+          final uri = _uri(path, query);
+          final text = body == null ? '' : jsonEncode(body);
+          final headers = _headers(write: body != null, idempotencyKey: idempotencyKey);
+          if (overrideToken != null) headers['X-Pos-Override'] = overrideToken;
+          if (extra != null) {
+            headers.addAll(extra(uri, text));
+          } else if (deviceSigner != null &&
+              (path.startsWith('pos/') || path.startsWith('fiscal/')) &&
+              path != 'pos/auth/terminal/activate') {
+            headers.addAll(await deviceSigner!(method, uri, text));
+          }
+          headers.removeWhere((_, value) => value.isEmpty);
+          return _send(
+            () => switch (method) {
+              'GET' => _http.get(uri, headers: headers),
+              'PUT' => _http.put(uri, headers: headers, body: text),
+              _ => _http.post(uri, headers: headers, body: text),
+            },
+          );
+        }
+
+        result.complete(await send());
+      } catch (error, stack) {
+        result.completeError(error, stack);
+      }
+    });
+    return result.future;
+  }
+
+  Future<dynamic> get(String path, [Map<String, String>? query]) =>
+      _authorized(path, () => _request('GET', path, query: query));
+  Future<dynamic> post(String path, Object? body, {String? idempotencyKey, String? overrideToken}) => _authorized(
+    path,
+    () => _request('POST', path, body: body, idempotencyKey: idempotencyKey, overrideToken: overrideToken),
+  );
+  Future<dynamic> put(String path, Object? body) => _authorized(path, () => _request('PUT', path, body: body));
   Future<dynamic> signed(
     String method,
     String path, {
     Map<String, String>? query,
     Object? body,
     required Map<String, String> Function(Uri uri, String bodyText) headers,
-  }) {
-    final uri = _uri(path, query);
-    final text = body == null ? '' : jsonEncode(body);
-    final base = _headers(write: body != null);
-    final all = {...base, ...headers(uri, text)}..removeWhere((_, value) => value.isEmpty);
-    return _send(() => method == 'GET'
-        ? _http.get(uri, headers: all)
-        : _http.post(uri, headers: all, body: text));
-  }
-
-  Future<dynamic> put(String path, Object? body) => _authorized(
-      path,
-      () => _send(
-          () => _http.put(_uri(path), headers: _headers(write: true), body: jsonEncode(body ?? const {}))));
+  }) => _request(method, path, query: query, body: body, extra: headers);
 
   /// A 401 is answered before any handler runs, so repeating the same request (same idempotency
   /// key and payload) after renewing the session is safe. Session endpoints are never repeated.
@@ -135,7 +199,9 @@ class ApiClient {
       return await request();
     } on ApiException catch (e) {
       final renew = onSessionExpired;
-      if (e.status != 401 || renew == null || path.startsWith('pos/auth/')) rethrow;
+      if (e.status != 401 || renew == null || path.startsWith('pos/auth/')) {
+        rethrow;
+      }
       if (!await renew()) rethrow;
       return await request();
     }

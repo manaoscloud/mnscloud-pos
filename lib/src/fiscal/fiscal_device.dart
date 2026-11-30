@@ -198,7 +198,7 @@ class FiscalDevice {
     final operation = {
       'operationUUID': uuidV4(),
       'kind': 'pos.fiscal.offline',
-      'operatorUUID': operatorUuid,
+      'sellerUUID': operatorUuid,
       'correlationId': saleUuid,
       'contractVersion': 1,
       'occurredAt': now.toIso8601String(),

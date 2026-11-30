@@ -79,7 +79,7 @@ class FakeTransport implements SyncTransport {
 Map<String, dynamic> op(String kind, Map<String, dynamic> payload, {List<String> dependsOn = const []}) => {
       'operationUUID': 'op-${payload.hashCode}-${Random().nextInt(1 << 30)}',
       'kind': kind,
-      'operatorUUID': 'operator-1',
+      'sellerUUID': 'operator-1',
       'contractVersion': 1,
       'occurredAt': '2026-10-18T10:00:00.000000Z',
       'grantUUID': 'grant-1',

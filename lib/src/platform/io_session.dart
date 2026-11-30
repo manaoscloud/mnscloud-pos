@@ -7,6 +7,6 @@ http.Client createHttpClient() => http.Client();
 String defaultApiBase() => const String.fromEnvironment('POS_API_BASE_URL', defaultValue: '');
 
 /// Installed apps are not opened from the App with a sign-in code.
-String? takeHandoffCode() => null;
+
 
 const bool isWebPlatform = false;

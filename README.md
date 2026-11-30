@@ -4,12 +4,12 @@ Public Flutter client for the MNSCloud point of sale (PDV / POS / TPV).
 
 - **Web** — installable PWA ("Install app" button; Add to Home Screen on iPhone/iPad), served by
   `mnscloud-webapps` at `/pos/` with the same-origin API (`/api/v1`). The service worker caches only
-  the app shell; web sales always need the connection and nothing is persisted in the browser.
+  the app shell; web sales always need the connection and only device identity, signing keys and the counter are persisted in the browser.
 - **Installed apps** — Android, iOS, Windows, macOS and Linux, with offline sales within a
   server-issued authorization, an encrypted local store, the operator PIN to reopen the app online
   or offline, and background sync on Android and iOS (`docs/capabilities.md`).
 
-The app talks only to `/api/v1/user/*` and `/api/v1/pos/*`. Terminals, price lists, stock, payments
+The app uses device activation and seller sessions under `/api/v1/pos/*`, plus POS fiscal routes. Terminals, price lists, stock, payments
 and fiscal documents are configured and decided by the MNSCloud API; the tenant must hold the
 `module.pos.*` entitlement. See [docs/capabilities.md](docs/capabilities.md).
 
@@ -35,8 +35,7 @@ becomes visible or online again, and compares it with `appBuildInfo.version`, st
 `pubspec.yaml` at release by `scripts/sync-app-build-info.sh`. A different version is accepted after
 two reads 45 s apart and shown as a card (`Update now` / `Later`, 4 h per version, kept in memory
 only). The card never appears during a sale (cart, payments or a sale awaiting confirmation): the
-cart lives in memory and a reload would lose it. The POS session survives the reload (refresh
-cookie). Installed apps do not run the detector.
+cart lives in memory and a reload would lose it. Reload returns to the activated terminal’s seller lock screen. Installed apps do not run the detector.
 
 Critical updates: a release that fixes a serious problem sets `minimumVersion` in
 `web/update-policy.json` (usually to its own version, in the same PR). `mnscloud-webapps` copies it
@@ -45,11 +44,11 @@ action, still only between sales. Keep it `null` for regular releases.
 
 ## Access screens and Themes
 
-Sign-in, company and register screens (`lib/src/ui/access_shell.dart`) follow the domain theme:
+Activation and seller sign-in screens (`lib/src/ui/access_shell.dart`) follow the domain theme:
 `GET /public/theme/context?app=pos` gives the POS brand (title, logo, favicon, color; empty POS
 fields inherit the App) and `LoginAppearance` from Settings › Themes › Login do POS: split or
 compact layout, light/dark/system appearance, panel image, https support/privacy/terms links and
 PT/EN/ES copy (empty copy uses the built-in POS texts). Wide screens show the brand panel beside the
-form; phones show the brand above it. The language chosen there is kept in memory only, and
-"Forgot your password?" (web) opens the App recovery page of the same domain, since the POS signs in
-with the App account. There is no sign-up and no "remember me".
+form; phones show the brand above it. The language chosen there is kept in memory only. Activation binds the register; seller code and PIN
+open its lock screen. See [seller operator access](docs/seller-operator.md) for the V1b protocol,
+implementation choices and local validation.
