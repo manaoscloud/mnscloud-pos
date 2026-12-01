@@ -38,9 +38,14 @@ without deleting pending sales.
 
 - Session state is read from `data.session`, using `SaleSellerUUID`, `Name`, `Profile`,
   `MaxDiscountPercent`, `PinMustChange`, `TenantUUID`, `TerminalUUID`, `CommerceAccountUUID`;
-  token fields retain the documented camelCase names. Optional sellers come from
-  `data.sellers`, or the native bootstrap grant sellers. No `/sale/sellers` request is made
-  with a seller token. The attribution picker is hidden when no list is supplied.
+  token fields retain the documented camelCase names. After sign-in (and any mandatory PIN
+  change), attribution loads all sellers from signed `GET /pos/sellers`, without pagination.
+  Its collection uses `SaleSellerUUID`, `Code`, `Name`, `Profile`. A failed load does not block entry: the seller picker stays hidden and attribution
+  defaults to the operator. The next sale or app resume retries the list in the background. Online sellers stay in memory,
+  separate from native grant sellers used offline. No `/sale/sellers` request is made.
+  The operator is the default for each new sale; choosing another seller sends `sellerUUID`.
+  If a selection is unavailable in the current list, attribution defaults to the operator.
+  A pending sale retains its frozen payload. Lock/signout clears the online list.
 - Without a specified terminal idle-field name, the client uses the approved five-minute
   default rather than inventing a wire column. `idleTimeout` is the controller policy input.
 - Restart opens the lock screen instead of automatically resuming with the refresh cookie.

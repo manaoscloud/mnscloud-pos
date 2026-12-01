@@ -38,7 +38,6 @@ class PosSessionGrant {
     this.pinMustChange = false,
     this.profile = 'seller',
     this.maxDiscountPercent = '0',
-    this.sellers = const [],
     this.environmentUuid,
     this.terminalUuid,
     this.commerceAccountUuid,
@@ -48,7 +47,6 @@ class PosSessionGrant {
   final bool pinMustChange;
   final String profile;
   final String maxDiscountPercent;
-  final List<Map<String, dynamic>> sellers;
   final String accessToken;
 
   /// Seconds the access token stays valid.
@@ -86,7 +84,6 @@ class PosSessionGrant {
       profile: text(session['Profile']) ?? 'seller',
       maxDiscountPercent: text(session['MaxDiscountPercent']) ?? '0',
       pinMustChange: session['PinMustChange'] == true || session['PinMustChange']?.toString() == '1',
-      sellers: _items(map['sellers']),
       environmentUuid: text(session['TenantUUID']),
       terminalUuid: text(session['TerminalUUID']),
       commerceAccountUuid: text(session['CommerceAccountUUID']),
@@ -157,6 +154,9 @@ class PosApi {
     if (grant.refreshToken != null) client.refreshToken = grant.refreshToken;
     return grant;
   }
+
+  /// All active terminal sellers, using the current seller session and device signature.
+  Future<List<Map<String, dynamic>>> sellers() async => _items(await client.get('pos/sellers'));
 
   Future<PosTerminal> terminal(String uuid) async =>
       PosTerminal.fromJson((await client.get('pos/terminals/$uuid') as Map).cast<String, dynamic>());

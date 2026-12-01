@@ -93,6 +93,20 @@ void main() {
     expect(c.cart, isEmpty);
   });
 
+  test('sale attribution stays frozen across a lost answer and resets after success', () async {
+    final api = LostAnswerApi();
+    final c = _ready(api);
+    addTearDown(c.dispose);
+    // Default attribution is resolved by the server from the authenticated operator.
+    expect(await c.finish(), isNull);
+    expect(c.pendingSale!.containsKey('sellerUUID'), isFalse);
+    final payload = Map<String, dynamic>.from(c.pendingSale!);
+    c.saleSellerUuid = 'other';
+    expect(c.pendingSale, payload);
+    expect(await c.finish(), isNotNull);
+    expect(c.saleSellerUuid, isNull);
+  });
+
   test('server down keeps the cart and the same sale identity', () async {
     final api = LostAnswerApi()..serverDown = true;
     final c = _ready(api);
