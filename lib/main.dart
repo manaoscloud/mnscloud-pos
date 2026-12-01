@@ -17,14 +17,14 @@ Future<void> main() async {
   try {
     host = await openDeviceHost();
   } catch (_) {
-    host = null; // No local (encrypted) storage: the app still sells online.
+    host = null; // Activation stays blocked without secure device storage.
   }
   final controller = PosController(PosApi(ApiClient()), host: host);
   // Web: newer release in build.json. Installed apps: minimum version of their platform, and any
   // API refusal of this version (426), make the update notice mandatory.
   final updates = AppUpdateController(policyReader: controller.api.clientVersionPolicy);
   ApiClient.onClientVersionUnsupported = updates.markUnsupported;
-  // Back from the background: sync, and after OperatorPin.idle the operator PIN (installed apps).
+  // Back from the background: sync, and after the idle timeout the seller lock screen.
   AppLifecycleListener(onResume: controller.resumed, onHide: controller.backgrounded);
   runApp(PosApp(controller: controller, updates: updates));
   controller.loadBrand();

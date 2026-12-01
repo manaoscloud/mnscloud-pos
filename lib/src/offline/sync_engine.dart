@@ -61,7 +61,7 @@ class SyncEngine {
         kind: operation['kind'] as String,
         operation: canonicalJson(operation),
         hash: payloadHash(operation),
-        operatorUuid: operation['operatorUUID'] as String,
+        operatorUuid: operation['sellerUUID'] as String,
       );
 
   /// One full cycle (push first so sales leave the device as soon as possible, then catalog).
@@ -171,6 +171,7 @@ class SyncEngine {
       while (true) {
         final page = await _call(() => transport.bootstrap(bootstrapCursor));
         final items = _items(page);
+        _rememberBootstrapContext(page);
         store.stageCatalog(items);
         final next = page['cursor'] as String;
         if (page['done'] == true) {
@@ -198,7 +199,7 @@ class SyncEngine {
   /// Device, grant (every page; a revoked grant arrives as null) and terminal
   /// (first bootstrap page) as the server sees them now.
   void _rememberBootstrapContext(Map<String, dynamic> page) {
-    for (final key in ['terminal', 'grant', 'device']) {
+    for (final key in ['terminal', 'grant', 'device', 'sellers']) {
       if (page.containsKey(key)) store.setMeta(key, page[key] == null ? null : jsonEncode(page[key]));
     }
   }

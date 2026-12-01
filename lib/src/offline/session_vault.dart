@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'store.dart';
 
@@ -73,7 +74,9 @@ class SessionVault {
 
   void release(String owner) {
     final current = store.meta(_lease);
-    if (current != null && current.split('|').first == owner) store.compareAndSetMeta(_lease, current, null);
+    if (current != null && current.split('|').first == owner) {
+      store.compareAndSetMeta(_lease, current, null);
+    }
   }
 
   /// Runs [work] under the lease; null without running it when another holder has it.
@@ -83,6 +86,42 @@ class SessionVault {
       return await work();
     } finally {
       release(owner);
+    }
+  }
+
+  // One mutex per isolate. Nested callers inherit an explicit, live ownership
+  // scope; merely finding an app lease in SQLite never grants ownership.
+  static Future<void> _foregroundQueue = Future.value();
+  static final Object _scopeKey = Object();
+
+  Future<T> foreground<T>(Future<T> Function() work, {Duration ttl = const Duration(minutes: 2)}) async {
+    final scope = Zone.current[_scopeKey];
+    if (scope is _LeaseScope && scope.active && identical(scope.store, store)) {
+      return work();
+    }
+    final previous = _foregroundQueue;
+    final done = Completer<void>();
+    _foregroundQueue = done.future;
+    await previous;
+    final owner = 'app-${DateTime.now().microsecondsSinceEpoch}';
+    Timer? heartbeat;
+    final acquired = _LeaseScope(store);
+    try {
+      if (!acquire(owner, ttl: ttl)) {
+        throw StateError('Background sync is running.');
+      }
+      acquired.active = true;
+      heartbeat = Timer.periodic(Duration(microseconds: ttl.inMicroseconds ~/ 3), (_) {
+        acquire(owner, ttl: ttl);
+      });
+      return await runZoned(work, zoneValues: {_scopeKey: acquired});
+    } finally {
+      heartbeat?.cancel();
+      if (acquired.active) {
+        acquired.active = false;
+        release(owner);
+      }
+      done.complete();
     }
   }
 
@@ -106,4 +145,10 @@ class SessionVault {
       return null;
     }
   }
+}
+
+class _LeaseScope {
+  _LeaseScope(this.store);
+  final OfflineStore store;
+  bool active = false;
 }

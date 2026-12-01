@@ -22,8 +22,8 @@ void main() {
     expect(key.spki, hasLength(91));
     expect(key.spki.sublist(0, 2), [0x30, 0x59]);
     expect(RegExp(r'^[0-9a-f]{64}$').hasMatch(key.fingerprint), isTrue);
-    final message = deviceProvisionMessage('2b0c9c3a-4f6c-4d64-9f15-1e27ad2f6a1b', '2026-10-18T10:00:00.000Z');
-    expect(message.split('\n')[1], '2B0C9C3A4F6C4D649F151E27AD2F6A1B');
+    const message = 'MNSCLOUD-POS-TERMINAL-ACTIVATE-V1\nABCDEFGH\n2026-10-18T10:00:00.000Z';
+    expect(message.split('\n')[1], 'ABCDEFGH');
     expect(restored.verify(message, key.sign(message)), isTrue);
   });
 

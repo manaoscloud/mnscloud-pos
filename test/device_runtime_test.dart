@@ -39,8 +39,9 @@ void main() {
       'SogMaxTotalValue': '1000.0000',
       'SogMaxItems': 3,
       'SogMaxDiscountPercent': '5.0000',
-      'SogOperators': ['BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'],
+      'SogSellers': ['BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'],
     }));
+    store.setMeta('sellers', jsonEncode([{'SaleSellerUUID': 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Profile': 'cashier', 'MaxDiscountPercent': '5'}]));
     store.beginBootstrap();
     store.stageCatalog([
       {
@@ -57,7 +58,7 @@ void main() {
       CartLine(item: item, quantity: Decimal.parse(qty, 6))..discount = Decimal.parse(discount);
 
   test('offline shift: open, sell within limits, withdraw, close; every step queued in order', () async {
-    final session = device.openSession('operator', Decimal.parse('50'));
+    final session = device.openSession('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', Decimal.parse('50'));
     expect(device.localSession()!.uuid, session.uuid);
     final box = device.scan('cx6')!;
     expect((box.quantity, box.item.price), (Decimal.parse('6', 6), Decimal.parse('2.5')), reason: 'tier price for the box');
@@ -72,10 +73,10 @@ void main() {
     final sale = device.recordSale('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', base, Decimal.parse('15'), Decimal.parse('15'), cart);
     expect(sale['origin'], 'device');
     expect(device.localSession()!.expectedCash, Decimal.parse('65'));
-    device.cashMovement('operator', session.uuid, 'withdrawal', Decimal.parse('20'), 'bank');
-    expect(() => device.cashMovement('operator', session.uuid, 'withdrawal', Decimal.parse('999'), null),
+    device.cashMovement('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', session.uuid, 'withdrawal', Decimal.parse('20'), 'bank');
+    expect(() => device.cashMovement('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', session.uuid, 'withdrawal', Decimal.parse('999'), null),
         throwsA(isA<OfflineLimitException>()));
-    device.closeSession('operator', session.uuid, Decimal.parse('45'), null);
+    device.closeSession('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', session.uuid, Decimal.parse('45'), null);
     expect(device.localSession(), isNull);
 
     final queued = store.dueOperations(now.millisecondsSinceEpoch);
@@ -94,8 +95,38 @@ void main() {
     expect(device.pendingOperations, 4);
   });
 
+  test('seller profiles and grant membership guard cash; override and sale attribution are distinct', () {
+    const cashier = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    final g = jsonDecode(store.meta('grant')!) as Map;
+    g['SogSellers'] = [cashier, 'seller', 'supervisor'];
+    store.setMeta('grant', jsonEncode(g));
+    store.setMeta('sellers', jsonEncode([
+      {'SaleSellerUUID': cashier, 'Profile': 'cashier', 'MaxDiscountPercent': '5'},
+      {'SaleSellerUUID': 'seller', 'Profile': 'seller', 'MaxDiscountPercent': '0'},
+      {'SaleSellerUUID': 'supervisor', 'Profile': 'supervisor', 'MaxDiscountPercent': '5'},
+    ]));
+    expect(() => device.openSession('seller', Decimal.zero()), throwsA(isA<OfflineLimitException>()));
+    final cash = device.openSession(cashier, Decimal.parse('20'));
+    expect(() => device.cashMovement('seller', cash.uuid, 'withdrawal', Decimal.parse('1'), null),
+      throwsA(isA<OfflineLimitException>()));
+    device.overrideSellerUuid = 'supervisor';
+    device.cashMovement('seller', cash.uuid, 'withdrawal', Decimal.parse('1'), null);
+    final operation = jsonDecode(store.dueOperations(now.millisecondsSinceEpoch).last.operation);
+    expect(operation['sellerUUID'], 'seller');
+    expect(operation['overrideSellerUUID'], 'supervisor');
+    expect(device.overrideSellerUuid, isNull);
+    final item = device.search('agua').single;
+    device.recordSale(cashier, {'saleUUID': 'attributed', 'sellerUUID': 'seller', 'sessionUUID': cash.uuid,
+      'occurredAt': now.toIso8601String()}, Decimal.parse('3'), Decimal.parse('3'), [line(item, '1')]);
+    final sale = jsonDecode(store.dueOperations(now.millisecondsSinceEpoch).last.operation);
+    expect(sale['sellerUUID'], cashier);
+    expect(sale['saleSellerUUID'], 'seller');
+    store.setMeta('grant', null);
+    expect(() => device.closeSession(cashier, cash.uuid, Decimal.zero(), null), throwsA(isA<OfflineLimitException>()));
+  });
+
   test('offline limits refuse the sale before anything is stored', () {
-    final session = device.openSession('operator', Decimal.zero());
+    final session = device.openSession('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', Decimal.zero());
     final item = device.search('agua').single;
     final base = {'saleUUID': 's', 'sessionUUID': session.uuid, 'occurredAt': 'x'};
     expect(() => device.recordSale('operator', base, Decimal.parse('150'), Decimal.zero(), [line(item, '50')]),

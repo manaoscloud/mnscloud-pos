@@ -73,6 +73,7 @@ class CashSession {
     required this.totalsByMethod,
     this.countedCash,
     this.operatorName,
+    this.operatorUuid,
     this.supplyTotal,
     this.withdrawalTotal,
     this.cashSalesNet,
@@ -96,6 +97,7 @@ class CashSession {
       pendingPayments: int.tryParse(json['PendingPayments']?.toString() ?? '') ?? 0,
       totalsByMethod: totals,
       operatorName: _text(json['OperatorName']),
+      operatorUuid: _text(json['OperatorUUID']),
       supplyTotal: _text(json['SupplyTotal']) == null ? null : money(json['SupplyTotal']),
       withdrawalTotal: _text(json['WithdrawalTotal']) == null ? null : money(json['WithdrawalTotal']),
       cashSalesNet: _text(json['CashSalesNet']) == null ? null : money(json['CashSalesNet']),
@@ -118,6 +120,7 @@ class CashSession {
   final Decimal? withdrawalTotal;
   final Decimal? cashSalesNet;
   final String? operatorName;
+  final String? operatorUuid;
 
   bool get isOpen => status == 'open';
 }

@@ -31,13 +31,22 @@ class DeviceSyncApi implements SyncTransport, FiscalTransport {
       'X-Device-Signature': key.sign(message),
       'X-App-Version': ?appVersion,
       ...deviceScope(store),
+      'Authorization': '',
     };
   }
 
   Future<Map<String, dynamic>> _call(String method, String path, {Map<String, String>? query, Object? body}) async {
-    final data = await client.signed(method, path,
-        query: query, body: body, headers: (uri, text) => _sign(method, uri, text));
-    return (data as Map).cast<String, dynamic>();
+    try {
+      final data = await client.signed(method, path,
+          query: query, body: body, headers: (uri, text) => _sign(method, uri, text));
+      return (data as Map).cast<String, dynamic>();
+    } on ApiException catch (e) {
+      if (e.code == 'DEVICE_REVOKED' || e.code == 'DEVICE_SUSPENDED') {
+        store.setMeta('grant', null);
+        store.setMeta('sellers', null);
+      }
+      rethrow;
+    }
   }
 
   @override
@@ -74,27 +83,4 @@ Map<String, String> deviceScope(OfflineStore store) {
     if (row is Map && row.containsKey('CommerceAccountUUID'))
       'X-Commerce-Account-UUID': row['CommerceAccountUUID']?.toString() ?? '',
   };
-}
-
-/// Registers this installation for a terminal: a new key pair, the public key and a proof of
-/// possession. Returns the API device row.
-Future<Map<String, dynamic>> provisionDevice(
-  ApiClient client, {
-  required P256Key key,
-  required String terminalUuid,
-  required String name,
-  required String platform,
-  String? appVersion,
-}) async {
-  final timestamp = DateTime.now().toUtc().toIso8601String();
-  final data = await client.post('pos/devices', {
-    'terminalUUID': terminalUuid,
-    'name': name,
-    'platform': platform,
-    'publicKey': key.spkiBase64,
-    'timestamp': timestamp,
-    'proof': key.sign(deviceProvisionMessage(terminalUuid, timestamp)),
-    'appVersion': appVersion,
-  });
-  return (data as Map).cast<String, dynamic>();
 }

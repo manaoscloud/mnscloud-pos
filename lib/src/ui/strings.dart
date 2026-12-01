@@ -93,6 +93,16 @@ class S {
   };
 
   static const Map<String, Map<String, String>> _strings = {
+    'activateRegister': {'pt': 'Ativar este caixa', 'en': 'Activate this register', 'es': 'Activar esta caja'},
+    'activationCode': {'pt': 'Código de ativação', 'en': 'Activation code', 'es': 'Código de activación'},
+    'switchSeller': {'pt': 'Trocar vendedor', 'en': 'Switch seller', 'es': 'Cambiar vendedor'},
+    'currentPin': {'pt': 'PIN atual', 'en': 'Current PIN', 'es': 'PIN actual'},
+    'sellerCode': {'pt': 'Código do vendedor', 'en': 'Seller code', 'es': 'Código del vendedor'},
+    'sellerSignInHelp': {'pt': 'Informe seu código e PIN de vendedor.', 'en': 'Enter your seller code and PIN.', 'es': 'Ingrese su código y PIN de vendedor.'},
+    'saleSeller': {'pt': 'Vendedor', 'en': 'Seller', 'es': 'Vendedor'},
+    'supervisor': {'pt': 'Autorização do supervisor', 'en': 'Supervisor authorization', 'es': 'Autorización del supervisor'},
+    'authorize': {'pt': 'Autorizar', 'en': 'Authorize', 'es': 'Autorizar'},
+
     'app': {'pt': 'PDV', 'en': 'POS', 'es': 'TPV'},
     // Access screens; Settings › Themes › Login do POS may replace the first six per language.
     'accessEyebrow': {'pt': 'Acesso ao caixa', 'en': 'Checkout access', 'es': 'Acceso a la caja'},
@@ -310,17 +320,17 @@ class S {
       'en': 'A sale is still being confirmed. Wait for it before signing out.',
       'es': 'Una venta aún se está confirmando. Espere la confirmación antes de salir.',
     },
-    // Operator PIN of installed apps (local unlock, never a sign-in).
-    'pinCreateTitle': {'pt': 'Crie seu PIN de operador', 'en': 'Create your operator PIN', 'es': 'Crea tu PIN de operador'},
+    // Seller PIN changed on the server before first operation.
+    'pinCreateTitle': {'pt': 'Altere seu PIN de vendedor', 'en': 'Change your seller PIN', 'es': 'Cambie su PIN de vendedor'},
     'pinCreateHelp': {
-      'pt': 'O PIN abre este caixa depois que o app for fechado ou ficar em segundo plano, mesmo sem internet. Ele fica só neste aparelho.',
-      'en': 'The PIN opens this register after the app is closed or stays in the background, even without internet. It stays on this device only.',
-      'es': 'El PIN abre esta caja después de cerrar la app o dejarla en segundo plano, incluso sin internet. Queda solo en este dispositivo.',
+      'pt': 'O gerente redefiniu seu PIN. Escolha um novo PIN antes de operar o caixa.',
+      'en': 'Your manager reset your PIN. Choose a new PIN before operating the register.',
+      'es': 'El gerente restableció su PIN. Elija un nuevo PIN antes de operar la caja.',
     },
-    'pinNew': {'pt': 'Novo PIN (4 a 8 números)', 'en': 'New PIN (4 to 8 digits)', 'es': 'Nuevo PIN (4 a 8 números)'},
+    'pinNew': {'pt': 'Novo PIN (6 números)', 'en': 'New PIN (6 digits)', 'es': 'Nuevo PIN (6 números)'},
     'pinConfirm': {'pt': 'Repita o PIN', 'en': 'Repeat the PIN', 'es': 'Repite el PIN'},
     'pinSave': {'pt': 'Salvar PIN', 'en': 'Save PIN', 'es': 'Guardar PIN'},
-    'pinInvalid': {'pt': 'Use de 4 a 8 números.', 'en': 'Use 4 to 8 digits.', 'es': 'Usa de 4 a 8 números.'},
+    'pinInvalid': {'pt': 'Use de 6 números.', 'en': 'Use 6 digits.', 'es': 'Usa de 6 números.'},
     'pinMismatch': {'pt': 'Os PINs não conferem.', 'en': 'The PINs do not match.', 'es': 'Los PIN no coinciden.'},
     'pinUnlockTitle': {'pt': 'Caixa bloqueado', 'en': 'Register locked', 'es': 'Caja bloqueada'},
     'pinUnlockHelp': {

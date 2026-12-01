@@ -9,8 +9,8 @@ fail() { printf '[check-web-no-offline-sales] %s\n' "$1" >&2; exit 1; }
 
 ! grep -rqE 'serviceWorker|localStorage|indexedDB|sessionStorage|caches\.' lib/src/platform/web_session.dart ||
   fail 'the web session must keep sales, cart and session in memory only'
-# Only the PWA bridge may talk to the browser install/update APIs; nothing else stores data.
-! grep -rlE 'localStorage|indexedDB|sessionStorage|caches\.' lib --include='*.dart' | grep -v '^lib/src/platform/pwa_web.dart$' |
+# Only device_key_web.dart may persist device keys, identity and the counter.
+! grep -rlE 'localStorage|indexedDB|sessionStorage|caches\.' lib --include='*.dart' | grep -v '^lib/src/platform/device_key_web.dart$' |
   grep -q . || fail 'browser storage is not allowed in the web POS (lib/)'
 
 if [[ -d build/web ]]; then

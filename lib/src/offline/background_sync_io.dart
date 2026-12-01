@@ -5,7 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:workmanager/workmanager.dart';
 
 import '../api/api_client.dart';
-import '../api/pos_api.dart';
 import '../core/ids.dart';
 import '../version/app_build_info.dart';
 import 'device_host.dart';
@@ -66,18 +65,12 @@ Future<BackgroundSkip?> backgroundSyncOnce(OfflineStore store, P256Key? key,
   final vault = SessionVault(store);
   final device = store.meta('device');
   if (key == null || device == null) return BackgroundSkip.notProvisioned;
-  final tenant = vault.tenant;
-  if (vault.refreshToken == null || tenant == null) return BackgroundSkip.noSession;
+
   final counts = store.outboxCounts();
   if ((counts['pending'] ?? 0) + (counts['retry'] ?? 0) == 0) return BackgroundSkip.nothingPending;
   if (vault.foregroundWithin(const Duration(minutes: 2))) return BackgroundSkip.appInForeground;
   final synced = await vault.withLease(owner, () async {
-    final client = ApiClient(baseUrl: vault.apiBase, client: httpClient)..environmentUuid = tenant['uuid'] as String?;
-    // Read inside the lease: the app may have rotated it a moment ago.
-    client.refreshToken = vault.refreshToken;
-    final api = PosApi(client);
-    final grant = await api.refresh();
-    vault.saveRefreshToken(grant.refreshToken ?? client.refreshToken);
+    final client = ApiClient(baseUrl: vault.apiBase, client: httpClient);
     final deviceUuid = normalizeUuid(((jsonDecode(device) as Map)['SdvUUID'] ?? '').toString());
     final transport = DeviceSyncApi(client, store, key, deviceUuid, appVersion: appBuildInfo.version);
     await SyncEngine(store, transport).sync();
