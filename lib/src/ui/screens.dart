@@ -14,6 +14,7 @@ import 'install_app_button.dart';
 import 'pin_screens.dart';
 import 'seller_access_views.dart';
 import 'strings.dart';
+import '../seller_area/seller_area_view.dart';
 
 String fmt(Decimal value) => value.format();
 
@@ -91,6 +92,12 @@ class PosHome extends StatelessWidget {
                 child: ErrorBanner(controller: controller),
               ),
             body,
+            if (!controller.locked)
+              TextButton.icon(
+                onPressed: controller.busy ? null : () => openPersonalArea(context, controller),
+                icon: const Icon(Icons.badge_outlined),
+                label: Text(S.of(context).t('sellerArea')),
+              ),
           ],
         ),
       ),
@@ -144,6 +151,9 @@ class PosStatusBar extends StatelessWidget implements PreferredSizeWidget {
         ],
       ),
       actions: [
+        if (controller.canOperate)
+          IconButton(tooltip: s.t('sellerArea'), icon: const Icon(Icons.badge_outlined),
+            onPressed: controller.busy ? null : () => openTerminalArea(context, controller)),
         if (controller.deviceMode) ..._deviceActions(s, scheme),
         Tooltip(
           message: online ? s.t('online') : s.t('unreachable'),

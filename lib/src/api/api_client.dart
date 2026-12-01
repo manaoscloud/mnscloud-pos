@@ -164,6 +164,7 @@ class ApiClient {
             () => switch (method) {
               'GET' => _http.get(uri, headers: headers),
               'PUT' => _http.put(uri, headers: headers, body: text),
+              'DELETE' => _http.delete(uri, headers: headers),
               _ => _http.post(uri, headers: headers, body: text),
             },
           );
@@ -184,6 +185,7 @@ class ApiClient {
     () => _request('POST', path, body: body, idempotencyKey: idempotencyKey, overrideToken: overrideToken),
   );
   Future<dynamic> put(String path, Object? body) => _authorized(path, () => _request('PUT', path, body: body));
+  Future<dynamic> delete(String path) => _authorized(path, () => _request('DELETE', path));
   Future<dynamic> signed(
     String method,
     String path, {
