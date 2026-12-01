@@ -63,3 +63,44 @@ Run `flutter analyze`, `flutter test`, `bash scripts/check-web-no-offline-sales.
 `bash scripts/check-web-scanner-vendor.sh`. Browser cryptography and IndexedDB are covered
 separately by `flutter test --platform chrome test/browser/device_key_test.dart`.
 Generate and validate the runtime-kit PWA worker after building web before running web checks.
+
+## Personal seller area (V4a)
+
+The start screen offers **Área do vendedor**, independently of terminal activation. Personal
+sessions use a separate HTTP client and never replace a register's seller, device signature,
+cart or cash session. The register header also opens the seller area with its existing signed
+session. All area operations require a connection and use `/pos/me/*`; they have no local outbox.
+
+Web access tokens and area data stay in memory. Refresh uses only the personal HttpOnly cookie;
+even if a response contains a refresh token, the web client discards it. Native refresh tokens
+use a separate, API-base-specific OS secure-storage key; native sign-in fails closed if the secure
+storage host is unavailable. Opening personal access attempts a
+refresh. Concurrent refreshes share one rotation; renewed identities are compared after UUID
+normalization. Required password change blocks the area and returns to sign-in after success,
+as the API revokes the session. Personal sign-out must receive a server answer before reporting
+success, so a connection failure can be retried.
+
+Sales have inclusive date filters; all collections retain server pagination and totals, including
+empty pages. Commissions display the supplied settlement and entry identifiers only: the API
+contract supplies neither amounts nor settlement status. Quotation edits send all editable fields
+(PUT replacement semantics), use exact decimal strings for items and permit only draft editing
+and marking a draft as sent. Sending changes status; it does not imply email delivery. A lost
+write response blocks another write until the existing quotation is reloaded, or the new-quotation
+screen is closed and the list checked. Writes are never automatically retried after a lost response.
+
+### Contract choices
+
+- Creating a quotation opens the returned quotation directly, including its server-assigned UUID
+  and totals, without reloading the quotation or finding it in the list.
+- The currency starts as BRL and remains editable. Optional customer UUID, description, expiry
+  and notes are preserved on load and sent explicitly (blank means null).
+- Both personal and terminal seller sessions select products through `GET /pos/me/catalog`,
+  with search and offset/limit pagination driven by `hasMore` (the total can be null).
+  Selecting a product prefills its description and exact decimal price.
+- All new labels have Portuguese, English and Spanish translations. The server remains the
+  authority for ownership, current draft status, prices and scope.
+
+Local coverage: `test/seller_area_test.dart` covers personal token transport, required password
+change, refresh identity and concurrency, pagination, signed area requests, exact decimal payloads,
+DELETE transport, read-only sent quotations and 390/1280-pixel layouts. Live API integration is a
+separate validation; local fixtures exercise the supplied response contract.
