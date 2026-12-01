@@ -675,11 +675,12 @@ class _CartPane extends StatelessWidget {
           Text(s.t('cart'), style: text.titleLarge),
           if (controller.sellers.isNotEmpty)
             DropdownButtonFormField<String>(
-              initialValue: controller.saleSellerUuid,
+              key: ValueKey(controller.saleSellerUuid),
+              initialValue: controller.saleSellerUuid ?? '',
               decoration: InputDecoration(labelText: s.t('saleSeller')),
               items: [
                 DropdownMenuItem(value: '', child: Text(controller.user?.name ?? s.t('saleSeller'))),
-                for (final seller in controller.sellers)
+                for (final seller in controller.sellers.where((s) => s['SaleSellerUUID'] != controller.user?.uuid))
                   DropdownMenuItem(
                     value: seller['SaleSellerUUID'].toString(),
                     child: Text('${seller['Code']} — ${seller['Name']}'),

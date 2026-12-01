@@ -46,8 +46,25 @@ class PosController extends ChangeNotifier {
 
   final DateTime Function() _clock;
   late final DeviceKey identity;
-  List<Map<String, dynamic>> sellers = [];
-  String? saleSellerUuid;
+  List<Map<String, dynamic>> _onlineSellers = [];
+  bool _retrySellers = false;
+  Object? _sellerLoad;
+  List<Map<String, dynamic>> get sellers {
+    if (user == null || needsPin || stage == PosStage.signIn) return const [];
+    if (host != null && (connection == ConnectionStatus.unreachable || api.client.bearerToken == null)) {
+      return SellerPin(host!.store).sellers;
+    }
+    return _onlineSellers;
+  }
+
+  String? _saleSellerUuid;
+  String? get saleSellerUuid => sellers.any((s) => s['SaleSellerUUID'] == _saleSellerUuid) ? _saleSellerUuid : null;
+  set saleSellerUuid(String? value) {
+    if (saleInDoubt) return;
+    _saleSellerUuid = value;
+    notifyListeners();
+  }
+
   String profile = 'seller';
   Decimal sellerDiscount = Decimal.zero();
   Future<({String code, String pin})?> Function(String action)? supervisorPrompt;
@@ -280,7 +297,10 @@ class PosController extends ChangeNotifier {
     device?.overrideSellerUuid = null;
     _overrideToken = null;
     needsPin = false;
-    saleSellerUuid = null;
+    _saleSellerUuid = null;
+    _onlineSellers = [];
+    _sellerLoad = null;
+    _retrySellers = false;
     stage = PosStage.signIn;
     notifyListeners();
   }
@@ -307,6 +327,7 @@ class PosController extends ChangeNotifier {
     if (since != null && _clock().difference(since) >= idleTimeout) {
       lockNow();
     }
+    unawaited(_loadSellers());
     unawaited(syncNow());
   }
 
@@ -335,7 +356,7 @@ class PosController extends ChangeNotifier {
           if (!await _attachDevice(terminal!)) {
             throw StateError('Dispositivo offline indisponível.');
           }
-          sellers = SellerPin(host!.store).sellers;
+          connection = ConnectionStatus.unreachable;
           profile = seller['Profile'].toString();
           sellerDiscount = Decimal.parse(seller['MaxDiscountPercent']);
           session = device!.localSession();
@@ -369,7 +390,10 @@ class PosController extends ChangeNotifier {
     user = grant.user;
     profile = grant.profile;
     sellerDiscount = Decimal.parse(grant.maxDiscountPercent);
-    sellers = grant.sellers;
+    _onlineSellers = [];
+    _sellerLoad = null;
+    _saleSellerUuid = null;
+    _retrySellers = true;
     needsPin = grant.pinMustChange;
     await _remember(grant);
     if (needsPin) {
@@ -483,8 +507,38 @@ class PosController extends ChangeNotifier {
     final row = identity.row;
     if (row == null) return;
     _bindDevice();
+    final authenticatedUser = user;
+    await _loadSellers();
+    if (!identical(user, authenticatedUser) || locked) return;
     final fresh = await _run(() => api.terminal(row['TerminalUUID'].toString()));
     if (fresh != null) await selectTerminal(fresh);
+  }
+
+  /// Attribution is optional: failures must not alter register/session state.
+  /// Retry only on the next sale or resume, with one request per sign-in at a time.
+  Future<void> _loadSellers() async {
+    if (!_retrySellers ||
+        _sellerLoad != null ||
+        _disposed ||
+        user == null ||
+        locked ||
+        needsPin ||
+        api.client.bearerToken == null) {
+      return;
+    }
+    final request = Object();
+    _sellerLoad = request;
+    try {
+      final available = await api.sellers();
+      if (!identical(_sellerLoad, request) || _disposed || user == null || locked || needsPin) return;
+      _onlineSellers = available;
+      _retrySellers = false;
+      notifyListeners();
+    } catch (_) {
+      // Keep the picker hidden and the operator as default until a later retry.
+    } finally {
+      if (identical(_sellerLoad, request)) _sellerLoad = null;
+    }
   }
 
   Future<void> selectTerminal(PosTerminal value) async {
@@ -550,6 +604,10 @@ class PosController extends ChangeNotifier {
     api.client.environmentUuid = identity.row?['TenantUUID']?.toString();
     api.client.commerceAccountUuid = identity.row?['CommerceAccountUUID']?.toString();
     user = null;
+    _onlineSellers = [];
+    _sellerLoad = null;
+    _retrySellers = false;
+    _saleSellerUuid = null;
     tenants = const [];
     tenant = null;
     accounts = const [];
@@ -860,7 +918,8 @@ class PosController extends ChangeNotifier {
   }
 
   void clearSale() {
-    saleSellerUuid = null;
+    unawaited(_loadSellers());
+    _saleSellerUuid = null;
     cart.clear();
     payments.clear();
     pendingSale = null;
@@ -1071,7 +1130,6 @@ class PosController extends ChangeNotifier {
       final report = await d.engine.sync();
       connection = report.reachable ? ConnectionStatus.online : ConnectionStatus.unreachable;
       syncMessage = null;
-      if (host != null) sellers = SellerPin(host!.store).sellers;
       // Offline NFC-e configuration: at most every 10 minutes while reachable.
       final last = DateTime.tryParse(d.store.meta('fiscal_refreshed_at') ?? '');
       if (report.reachable && _fiscal != null && (last == null || DateTime.now().difference(last).inMinutes >= 10)) {
