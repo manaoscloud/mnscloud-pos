@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../state/pos_controller.dart';
 import 'strings.dart';
+import 'form_widgets.dart';
 
 class ActivationView extends StatefulWidget {
   const ActivationView({super.key, required this.controller});
@@ -70,14 +71,7 @@ class _SupervisorDialogState extends State<SupervisorDialog> {
           keyboardType: TextInputType.number,
           decoration: InputDecoration(labelText: S.of(context).t('sellerCode')),
         ),
-        TextField(
-          controller: pin,
-          keyboardType: TextInputType.number,
-          obscureText: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          decoration: const InputDecoration(labelText: 'PIN'),
-        ),
+        SecretField(controller: pin, keyboardType: TextInputType.number, label: 'PIN'),
       ],
     ),
     actions: [

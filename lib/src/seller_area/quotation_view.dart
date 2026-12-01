@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../core/money.dart';
 import '../ui/strings.dart';
+import '../ui/form_widgets.dart';
+import 'seller_widgets.dart';
 import 'seller_area_api.dart';
 import 'seller_area_view.dart';
 
@@ -97,7 +99,7 @@ class _QuotationViewState extends State<QuotationView> {
     revision++;
   }
 
-  Future<void> save(String nextStatus) => run(() async {
+  void validateFields() {
     final title = fields['title']!.text.trim();
     final currency = fields['currency']!.text.trim();
     final valid = fields['validUntil']!.text.trim();
@@ -110,6 +112,10 @@ class _QuotationViewState extends State<QuotationView> {
                 date(DateTime.parse(valid)) != valid))) {
       throw FormatException(areaText(context, 'quotationInvalid'));
     }
+  }
+
+  Future<void> save(String nextStatus) => run(() async {
+    validateFields();
     final creating = uuid == null;
     final data = await widget.api.saveQuotation(uuid, {
       for (final entry in fields.entries)
@@ -171,67 +177,73 @@ class _QuotationViewState extends State<QuotationView> {
         padding: const EdgeInsets.all(16),
         children: [
           if (busy) const LinearProgressIndicator(),
-          if (error != null)
-            Text(
-              error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+          if (error != null) FormError(error!),
           Text(areaText(context, 'quotation_$status')),
-          for (final entry in fields.entries)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: TextField(
-                controller: entry.value,
-                enabled: editable,
-                maxLines: ['description', 'notes'].contains(entry.key) ? 3 : 1,
-                decoration: InputDecoration(
-                  labelText: areaText(context, 'quotation_${entry.key}'),
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ),
+          for (final entry in fields.entries) quotationField(entry, editable),
           if (row != null)
             Text(
               '${areaText(context, 'total')}: ${row!['Currency']} ${row!['Total']}',
             ),
-          Wrap(
-            spacing: 12,
-            children: [
-              FilledButton(
-                onPressed: editable ? () => save('draft') : null,
-                child: Text(areaText(context, 'saveDraft')),
-              ),
-              if (uuid != null)
-                FilledButton(
-                  onPressed: editable ? () => save('sent') : null,
-                  child: Text(areaText(context, 'sendQuotation')),
-                ),
-            ],
-          ),
-          if (uuid == null) Text(areaText(context, 'saveBeforeItems')),
-          if (uuid != null) ...[
-            TextButton.icon(
-              onPressed: editable ? () => item() : null,
-              icon: const Icon(Icons.add),
-              label: Text(areaText(context, 'addCatalogItem')),
-            ),
-            SizedBox(
-              height: 360,
-              child: SellerList(
-                key: ValueKey(revision),
-                api: widget.api,
-                resource: 'quotations/$uuid/items',
-                title: (item) => '${item['Description']}',
-                subtitle: (item) =>
-                    '${item['Quantity']} × ${item['UnitPrice']} − ${item['Discount']} = ${item['Total']}',
-                onTap: editable ? (row) => item(row) : null,
-              ),
-            ),
-          ],
+          ...quotationActions(editable),
+          ...quotationItems(editable),
         ],
       ),
     );
   }
+
+  Widget quotationField(
+    MapEntry<String, TextEditingController> entry,
+    bool editable,
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: TextField(
+      controller: entry.value,
+      enabled: editable,
+      maxLines: ['description', 'notes'].contains(entry.key) ? 3 : 1,
+      decoration: InputDecoration(
+        labelText: areaText(context, 'quotation_${entry.key}'),
+        border: const OutlineInputBorder(),
+      ),
+    ),
+  );
+  List<Widget> quotationActions(bool editable) => [
+    Wrap(
+      spacing: 12,
+      children: [
+        FilledButton(
+          onPressed: editable ? () => save('draft') : null,
+          child: Text(areaText(context, 'saveDraft')),
+        ),
+        if (uuid != null)
+          FilledButton(
+            onPressed: editable ? () => save('sent') : null,
+            child: Text(areaText(context, 'sendQuotation')),
+          ),
+      ],
+    ),
+  ];
+  List<Widget> quotationItems(bool editable) => [
+    if (uuid == null) Text(areaText(context, 'saveBeforeItems')),
+    if (uuid != null) ...[
+      TextButton.icon(
+        onPressed: editable ? () => item() : null,
+        icon: const Icon(Icons.add),
+        label: Text(areaText(context, 'addCatalogItem')),
+      ),
+      SizedBox(
+        height: 360,
+        child: SellerList(
+          key: ValueKey(revision),
+          api: widget.api,
+          resource: 'quotations/$uuid/items',
+          title: (item) => '${item['Description']}',
+          subtitle: (item) =>
+              '${item['Quantity']} × ${item['UnitPrice']} − ${item['Discount']} = ${item['Total']}',
+          onTap: editable ? (row) => item(row) : null,
+        ),
+      ),
+    ],
+  ];
 }
 
 class QuotationItemDialog extends StatefulWidget {
@@ -333,60 +345,7 @@ class _QuotationItemDialogState extends State<QuotationItemDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: search,
-              onSubmitted: (_) => busy ? null : find(),
-              decoration: InputDecoration(
-                labelText: areaText(context, 'searchCatalog'),
-                suffixIcon: IconButton(
-                  tooltip: areaText(context, 'search'),
-                  onPressed: busy ? null : () => find(),
-                  icon: const Icon(Icons.search),
-                ),
-              ),
-            ),
-            if (busy) const LinearProgressIndicator(),
-            for (final item in products)
-              ListTile(
-                title: Text('${item['Name']}'),
-                subtitle: Text(
-                  '${item['Code'] ?? ''} · ${item['Currency']} ${item['Price']}',
-                ),
-                onTap: () => setState(() {
-                  product = item['ProductUUID']?.toString();
-                  description.text = '${item['Name']}';
-                  price.text = Decimal.parse('${item['Price']}', 2).toString();
-                  products = [];
-                  page = null;
-                }),
-              ),
-            if (page != null) ...[
-              if (products.isEmpty) Text(areaText(context, 'noResults')),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    tooltip: areaText(context, 'previousPage'),
-                    onPressed: busy || page!.offset == 0
-                        ? null
-                        : () => find(
-                            offset: (page!.offset - page!.limit).clamp(
-                              0,
-                              page!.offset,
-                            ),
-                          ),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  IconButton(
-                    tooltip: areaText(context, 'nextPage'),
-                    onPressed: busy || !page!.hasMore
-                        ? null
-                        : () => find(offset: page!.offset + page!.limit),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
-            ],
+            ...catalog(),
             for (final entry in {
               'description': description,
               'quantity': quantity,
@@ -402,11 +361,7 @@ class _QuotationItemDialogState extends State<QuotationItemDialog> {
                   labelText: areaText(context, 'item_${entry.key}'),
                 ),
               ),
-            if (error != null)
-              Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+            if (error != null) FormError(error!),
           ],
         ),
       ),
@@ -428,4 +383,41 @@ class _QuotationItemDialogState extends State<QuotationItemDialog> {
       ),
     ],
   );
+  List<Widget> catalog() => [
+    TextField(
+      controller: search,
+      onSubmitted: (_) => busy ? null : find(),
+      decoration: InputDecoration(
+        labelText: areaText(context, 'searchCatalog'),
+        suffixIcon: IconButton(
+          tooltip: areaText(context, 'search'),
+          onPressed: busy ? null : () => find(),
+          icon: const Icon(Icons.search),
+        ),
+      ),
+    ),
+    if (busy) const LinearProgressIndicator(),
+    for (final item in products)
+      ListTile(
+        title: Text('${item['Name']}'),
+        subtitle: Text(
+          '${item['Code'] ?? ''} · ${item['Currency']} ${item['Price']}',
+        ),
+        onTap: () => setState(() {
+          product = item['ProductUUID']?.toString();
+          description.text = '${item['Name']}';
+          price.text = Decimal.parse('${item['Price']}', 2).toString();
+          products = [];
+          page = null;
+        }),
+      ),
+    if (page != null) ...[
+      if (products.isEmpty) Text(areaText(context, 'noResults')),
+      SellerPaging(
+        page: page!,
+        busy: busy,
+        onPage: (offset) => find(offset: offset),
+      ),
+    ],
+  ];
 }
